@@ -1,0 +1,3 @@
+<resources>
+    <string name="guide"># 一行渲染\n\n将文件放入 `composeResources/files/`，按路径读取。\n\n```kotlin\nMarkdownResource("files/README.md")\n```\n\n## 多语言文案\n\n也可以直接传字符串资源，正文跟随当前资源环境切换。\n\n```kotlin\nMarkdownResource(Res.string.guide)\n```\n\n## 文档插图\n\n- 同目录 `![湖泊](lake.png)`\n- 资源 `![山峰](drawable://peak)`\n\n![山峰](drawable://peak)</string>
+</resources>
