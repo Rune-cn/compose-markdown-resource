@@ -10,6 +10,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { Example() }
+        setContent { Example(if (BuildConfig.LOCAL_PREVIEW) "files/local-preview.md" else null) }
     }
 }

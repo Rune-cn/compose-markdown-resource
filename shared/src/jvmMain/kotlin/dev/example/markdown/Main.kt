@@ -11,6 +11,6 @@ fun main() = application {
         title = "Markdown 预览",
         state = rememberWindowState(width = 640.dp, height = 800.dp),
     ) {
-        Example()
+        Example(if (java.lang.Boolean.getBoolean("markdown.preview")) "files/local-preview.md" else null)
     }
 }

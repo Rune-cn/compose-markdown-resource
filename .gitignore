@@ -2,7 +2,10 @@
 .kotlin/
 .idea/
 build/
+build-preview/
 outputs/
+shared/src/localPreviewTest/
+__pycache__/
 local.properties
 *.iml
 *.hprof

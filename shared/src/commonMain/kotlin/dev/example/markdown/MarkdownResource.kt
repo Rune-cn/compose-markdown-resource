@@ -1,39 +1,51 @@
 package dev.example.markdown
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import com.mikepenz.markdown.m3.Markdown
-import com.mikepenz.markdown.m3.markdownColor
-import com.mikepenz.markdown.m3.markdownTypography
-import com.mikepenz.markdown.model.ImageData
-import com.mikepenz.markdown.model.ImageTransformer
-import com.mikepenz.markdown.model.State
-import com.mikepenz.markdown.model.markdownPadding
-import com.mikepenz.markdown.model.parseMarkdown
+import androidx.compose.ui.unit.sp
+import com.hrm.codehigh.renderer.CodeDefaults
+import com.hrm.diagram.core.theme.DiagramTheme
+import com.hrm.markdown.parser.ast.Document
+import com.hrm.markdown.renderer.InlineElementKinds
+import com.hrm.markdown.renderer.Markdown
+import com.hrm.markdown.renderer.MarkdownDefaults
+import com.hrm.markdown.renderer.MarkdownImageData
+import com.hrm.markdown.renderer.MarkdownInteractions
+import com.hrm.markdown.renderer.MarkdownLayout
+import com.hrm.markdown.renderer.MarkdownRenderKeys
+import com.hrm.markdown.renderer.rememberMarkdownState
+import com.hrm.markdown.runtime.MarkdownDirectivePlugin
+import com.hrm.markdown.runtime.MarkdownPluginRegistrar
 import dev.example.markdown.resources.Res
 import dev.example.markdown.resources.allDrawableResources
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.rememberResourceEnvironment
@@ -44,9 +56,17 @@ fun MarkdownResource(
     path: String,
     modifier: Modifier = Modifier,
     onError: @Composable (Throwable) -> Unit = { DocumentError() },
-) = key(path) {
+) = MarkdownResource(path, MarkdownDialect.Extended, modifier, onError)
+
+@Composable
+fun MarkdownResource(
+    path: String,
+    dialect: MarkdownDialect,
+    modifier: Modifier = Modifier,
+    onError: @Composable (Throwable) -> Unit = { DocumentError() },
+) = key(path, dialect) {
     val file = path.removePrefix("files/")
-    Document(modifier, file.substringBeforeLast('/', ""), onError) {
+    ResourceDocument(modifier, dialect, file.substringBeforeLast('/', ""), onError) {
         val resource = requireNotNull(localFile("", file)) { "Invalid resource path" }
         Res.readBytes(resource).decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF")
     }
@@ -58,10 +78,18 @@ fun MarkdownResource(
     resource: StringResource,
     modifier: Modifier = Modifier,
     onError: @Composable (Throwable) -> Unit = { DocumentError() },
+) = MarkdownResource(resource, MarkdownDialect.Extended, modifier, onError)
+
+@Composable
+fun MarkdownResource(
+    resource: StringResource,
+    dialect: MarkdownDialect,
+    modifier: Modifier = Modifier,
+    onError: @Composable (Throwable) -> Unit = { DocumentError() },
 ) {
     val environment = rememberResourceEnvironment()
-    key(resource, environment) {
-        Document(modifier, "", onError) { getString(environment, resource) }
+    key(resource, environment, dialect) {
+        ResourceDocument(modifier, dialect, "", onError) { getString(environment, resource) }
     }
 }
 
@@ -71,81 +99,155 @@ private fun DocumentError() {
 }
 
 @Composable
-private fun Document(
+private fun ResourceDocument(
     modifier: Modifier,
+    dialect: MarkdownDialect,
     directory: String,
     onError: @Composable (Throwable) -> Unit,
     read: suspend () -> String,
 ) {
-    // 外层 key 同时重置文档和图片，切换路径时旧任务随组合取消。
-    val state by produceState<State>(State.Loading()) {
-        value = try {
-            withContext(Dispatchers.Default) { parseMarkdown(read()) }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            State.Error(error)
+    BoxWithConstraints(modifier) {
+        val width = if (constraints.hasBoundedWidth) maxWidth.value.roundToInt() else 640
+        // 外层 key 在切换资源时丢弃旧内容。宽度变化时重新计算插图布局。
+        val state by produceState<Result<ResourcePage>?>(null, width) {
+            value = try {
+                Result.success(withContext(Dispatchers.Default) { preparePage(read(), dialect, directory, width) })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
         }
-    }
-    val type = MaterialTheme.typography
-    val colors = MaterialTheme.colorScheme
-    Box(modifier) {
-        when (val result = state) {
-            is State.Loading -> CircularProgressIndicator(Modifier.size(24.dp))
-            is State.Error -> onError(result.result)
-            is State.Success -> Markdown(
-                state = result,
-                modifier = Modifier.fillMaxWidth(),
-                imageTransformer = remember(directory) { ResourceImages(directory) },
-                colors = markdownColor(
-                    text = colors.onSurface,
-                    codeBackground = colors.surfaceContainer,
-                    inlineCodeBackground = colors.surfaceContainerHigh,
-                ),
-                typography = markdownTypography(
-                    h1 = type.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                    h2 = type.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                    h3 = type.titleLarge,
-                    h4 = type.titleMedium,
-                    h5 = type.titleSmall,
-                    h6 = type.labelLarge,
-                    textLink = TextLinkStyles(
-                        style = SpanStyle(
-                            color = colors.primary,
-                            textDecoration = TextDecoration.Underline,
-                        ),
-                    ),
-                ),
-                padding = markdownPadding(block = 6.dp, codeBlock = PaddingValues(14.dp)),
-            )
+        val loaded = state
+        if (loaded == null) {
+            CircularProgressIndicator(Modifier.size(24.dp))
+        } else if (loaded.isFailure) {
+            onError(loaded.exceptionOrNull()!!)
+        } else {
+            val page = loaded.getOrThrow()
+            DocumentContent(page.document, directory, constraints.hasBoundedHeight, page.images)
         }
     }
 }
 
-private class ResourceImages(private val directory: String) : ImageTransformer {
-    @Composable
-    override fun transform(link: String): ImageData? {
-        if (link.startsWith("drawable://")) {
-            val drawable = Res.allDrawableResources[link.removePrefix("drawable://")] ?: return null
-            return ImageData(painterResource(drawable))
-        }
-        val path = localFile(directory, link) ?: return null
-        return key(path) {
-            val image by produceState<ImageData?>(null) {
-                value = try {
-                    withContext(Dispatchers.Default) {
-                        ImageData(BitmapPainter(Res.readBytes(path).decodeToImageBitmap()))
+@Composable
+internal fun DocumentContent(
+    document: Document,
+    directory: String,
+    scroll: Boolean,
+    images: Map<String, ImageBitmap> = emptyMap(),
+) {
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val state = rememberMarkdownState()
+    val typography = MarkdownDefaults.typography()
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < 0.5f
+    val code = if (dark) CodeDefaults.darkColors() else CodeDefaults.lightColors()
+    var explanation by remember(document) { mutableStateOf<Pair<String, String>?>(null) }
+    explanation?.let { (short, meaning) ->
+        AlertDialog(
+            onDismissRequest = { explanation = null },
+            title = { Text(short) },
+            text = { Text(meaning) },
+            confirmButton = { TextButton(onClick = { explanation = null }) { Text("关闭") } },
+        )
+    }
+    val targets = remember(document) { headingTargets(document) }
+    Markdown(
+        document = document,
+        modifier = Modifier.fillMaxWidth(),
+        colors = MarkdownDefaults.material3Colors(),
+        typography = typography.copy(h6 = typography.h6.copy(fontSize = 13.sp)),
+        layout = MarkdownLayout(listIndent = 20.dp, blockQuotePadding = 10.dp),
+        codeColors = code.copy(
+            background = colors.surfaceContainer, inlineBackground = colors.surfaceContainerHigh,
+            inlineText = colors.onSurface, action = colors.primary,
+            lineNumber = colors.onSurfaceVariant, language = colors.onSurfaceVariant,
+        ),
+        diagramTheme = if (dark) DiagramTheme.Dark else DiagramTheme.Default,
+        enableScroll = scroll,
+        state = state,
+        directivePlugins = remember(directory, images) { listOf(ResourceImages(directory, images)) },
+        interactions = MarkdownInteractions(
+            onLinkClick = { link ->
+                if (link.startsWith('#')) {
+                    targets[decodePath(link.drop(1))]?.let { index ->
+                        scope.launch { state.scrollToBlock(index) }
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null // 图片缺失时仍显示其余正文。
+                } else if (isExternalLink(link)) {
+                    try {
+                        uriHandler.openUri(link)
+                    } catch (_: IllegalArgumentException) {
+                        // 平台可能没有能打开该链接的应用。
+                    }
                 }
-            }
-            image
+            },
+            onInlineElementClick = { event ->
+                if (event.kind == InlineElementKinds.Abbreviation) {
+                    event.payload["fullText"]?.let { explanation = event.text to it }
+                }
+            },
+        ),
+    )
+}
+
+internal fun isExternalLink(value: String): Boolean =
+    listOf("https://", "http://", "mailto:").any { value.startsWith(it, ignoreCase = true) } &&
+        value.none { it.isWhitespace() || it.isISOControl() }
+
+private class ResourceImages(
+    private val directory: String,
+    private val images: Map<String, ImageBitmap>,
+) : MarkdownDirectivePlugin {
+    override val id = "dev.example.markdown.resources"
+
+    override fun registerReplacements(registrar: MarkdownPluginRegistrar) {
+        registrar.replace(MarkdownRenderKeys.Image) { data, modifier ->
+            key(directory, data.url) { ResourceImage(data, modifier, directory, images) }
         }
     }
 }
+
+@Composable
+private fun ResourceImage(
+    data: MarkdownImageData,
+    modifier: Modifier,
+    directory: String,
+    images: Map<String, ImageBitmap>,
+) {
+    val link = data.url
+    val painter = if (link.startsWith("drawable://")) {
+        Res.allDrawableResources[link.removePrefix("drawable://")]?.let { painterResource(it) }
+    } else {
+        val path = localFile(directory, decodePath(link))
+        val image by produceState<Painter?>(images[path]?.let { BitmapPainter(it) }, path, images) {
+            // HTML 中的 <img> 也通过这个入口加载。
+            if (value == null && path != null) {
+                value = withContext(Dispatchers.Default) { readBitmap(path)?.let { BitmapPainter(it) } }
+            }
+        }
+        image
+    }
+    val alt = data.altText.ifBlank { data.title.orEmpty() }
+    if (painter != null) {
+        Image(painter, alt, modifier.fillMaxWidth())
+    } else if (alt.isNotBlank()) {
+        Text(alt, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** 还原解析器编码的中文与空格，保留路径语法字符的编码，交给 localFile 拦截。 */
+internal fun decodePath(value: String): String = encodedText.replace(value) { match ->
+    val bytes = match.value.chunked(3).map { it.drop(1).toInt(16).toByte() }.toByteArray()
+    try {
+        bytes.decodeToString(throwOnInvalidSequence = true)
+    } catch (_: kotlin.text.CharacterCodingException) {
+        match.value
+    }
+}
+
+private val encodedText = Regex("(?:%(?:[89a-fA-F][0-9a-fA-F]|20))+")
 
 /** 只解析包内路径，允许子目录引用 ../，但不得越出 files/。 */
 internal fun localFile(directory: String, relative: String): String? {

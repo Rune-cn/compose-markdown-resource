@@ -1,16 +1,20 @@
 package dev.example.markdown
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.v2.runComposeUiTest
-import com.mikepenz.markdown.m3.Markdown
-import com.mikepenz.markdown.model.rememberMarkdownState
 import dev.example.markdown.resources.Res
 import dev.example.markdown.resources.guide
 import org.junit.Assert.assertEquals
@@ -22,7 +26,9 @@ class MarkdownResourceTest {
     @Test
     fun oneLineRendererLoadsPackagedMarkdown() = runComposeUiTest {
         setContent {
-            Markdown(rememberMarkdownState { Res.readBytes("files/README.md").decodeToString() })
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                MarkdownResource("README.md", MarkdownDialect.CommonMark)
+            }
         }
         awaitText("山间手记")
         awaitText("徒步路线")
@@ -43,9 +49,11 @@ class MarkdownResourceTest {
         setContent { MarkdownResource("files/README.md") }
         awaitText("山间手记")
         awaitText("徒步路线")
-        awaitText("MarkdownResource(\"files/README.md\")")
         awaitImage("日落时分的山谷和湖泊")
         onNodeWithText("# 山间手记").assertDoesNotExist()
+        val code = "MarkdownResource(\"files/README.md\")"
+        onNode(hasScrollToIndexAction()).performScrollToNode(hasText(code, substring = true))
+        awaitText(code)
     }
 
     @Test
