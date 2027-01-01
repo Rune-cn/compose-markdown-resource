@@ -72,6 +72,17 @@ fun MarkdownResource(
     }
 }
 
+/** 直接预览内存中的 Markdown。例如编辑器的正文，无需先生成文件或资源 ID。 */
+@Composable
+fun MarkdownText(
+    source: String,
+    modifier: Modifier = Modifier,
+    dialect: MarkdownDialect = MarkdownDialect.Extended,
+    onError: @Composable (Throwable) -> Unit = { DocumentError() },
+) = key(source, dialect) {
+    ResourceDocument(modifier, dialect, "", onError) { source.removePrefix("\uFEFF") }
+}
+
 /** 根据当前语言、主题等资源限定符选择字符串。 */
 @Composable
 fun MarkdownResource(
@@ -116,6 +127,8 @@ private fun ResourceDocument(
                 throw cancelled
             } catch (error: Exception) {
                 Result.failure(error)
+            } catch (error: StackOverflowError) {
+                Result.failure(error)
             }
         }
         val loaded = state
@@ -125,7 +138,7 @@ private fun ResourceDocument(
             onError(loaded.exceptionOrNull()!!)
         } else {
             val page = loaded.getOrThrow()
-            DocumentContent(page.document, directory, constraints.hasBoundedHeight, page.images)
+            DocumentContent(page.document, directory, constraints.hasBoundedHeight, page.images, page.tables)
         }
     }
 }
@@ -135,7 +148,8 @@ internal fun DocumentContent(
     document: Document,
     directory: String,
     scroll: Boolean,
-    images: Map<String, ImageBitmap> = emptyMap(),
+    images: Map<String, ImageBitmap>,
+    tables: List<ReadingTable>,
 ) {
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -154,41 +168,46 @@ internal fun DocumentContent(
         )
     }
     val targets = remember(document) { headingTargets(document) }
+    val markdownColors = MarkdownDefaults.material3Colors()
+    val codeColors = code.copy(
+        background = colors.surfaceContainer, inlineBackground = colors.surfaceContainerHigh,
+        inlineText = colors.onSurface, action = colors.primary,
+        lineNumber = colors.onSurfaceVariant, language = colors.onSurfaceVariant,
+    )
+    val interactions = MarkdownInteractions(
+        onLinkClick = { link ->
+            if (link.startsWith('#')) {
+                targets[decodePath(link.drop(1))]?.let { index ->
+                    scope.launch { state.scrollToBlock(index) }
+                }
+            } else if (isExternalLink(link)) {
+                try {
+                    uriHandler.openUri(link)
+                } catch (_: IllegalArgumentException) {
+                    // 平台可能没有能打开该链接的应用。
+                }
+            }
+        },
+        onInlineElementClick = { event ->
+            if (event.kind == InlineElementKinds.Abbreviation) {
+                event.payload["fullText"]?.let { explanation = event.text to it }
+            }
+        },
+    )
+    val reading = rememberReadingPlugin(tables, typography.text, markdownColors, codeColors, checkNotNull(interactions.onLinkClick))
+    val resources = remember(directory, images) { ResourceImages(directory, images) }
     Markdown(
         document = document,
         modifier = Modifier.fillMaxWidth(),
-        colors = MarkdownDefaults.material3Colors(),
+        colors = markdownColors,
         typography = typography.copy(h6 = typography.h6.copy(fontSize = 13.sp)),
         layout = MarkdownLayout(listIndent = 20.dp, blockQuotePadding = 10.dp),
-        codeColors = code.copy(
-            background = colors.surfaceContainer, inlineBackground = colors.surfaceContainerHigh,
-            inlineText = colors.onSurface, action = colors.primary,
-            lineNumber = colors.onSurfaceVariant, language = colors.onSurfaceVariant,
-        ),
+        codeColors = codeColors,
         diagramTheme = if (dark) DiagramTheme.Dark else DiagramTheme.Default,
         enableScroll = scroll,
         state = state,
-        directivePlugins = remember(directory, images) { listOf(ResourceImages(directory, images)) },
-        interactions = MarkdownInteractions(
-            onLinkClick = { link ->
-                if (link.startsWith('#')) {
-                    targets[decodePath(link.drop(1))]?.let { index ->
-                        scope.launch { state.scrollToBlock(index) }
-                    }
-                } else if (isExternalLink(link)) {
-                    try {
-                        uriHandler.openUri(link)
-                    } catch (_: IllegalArgumentException) {
-                        // 平台可能没有能打开该链接的应用。
-                    }
-                }
-            },
-            onInlineElementClick = { event ->
-                if (event.kind == InlineElementKinds.Abbreviation) {
-                    event.payload["fullText"]?.let { explanation = event.text to it }
-                }
-            },
-        ),
+        directivePlugins = listOf(resources, reading),
+        interactions = interactions,
     )
 }
 

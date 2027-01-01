@@ -20,8 +20,8 @@ android {
         applicationId = "dev.example.markdown.demo"
         minSdk = 24
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
         if (localPreview) applicationIdSuffix = ".preview"
         manifestPlaceholders["appLabel"] = if (localPreview) "Markdown 压测" else "Markdown 预览"
         buildConfigField("boolean", "LOCAL_PREVIEW", localPreview.toString())

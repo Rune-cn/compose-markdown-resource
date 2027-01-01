@@ -12,6 +12,7 @@ import com.hrm.markdown.parser.ast.Image
 import com.hrm.markdown.parser.ast.Paragraph
 import com.hrm.markdown.parser.ast.SetextHeading
 import com.hrm.markdown.parser.ast.Text
+import com.hrm.markdown.parser.ast.Table
 import com.hrm.markdown.parser.block.postprocessors.HeadingIdProcessor
 import com.hrm.markdown.parser.block.postprocessors.PostProcessor
 import dev.example.markdown.resources.Res
@@ -20,7 +21,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.resources.decodeToImageBitmap
 
-internal data class ResourcePage(val document: Document, val images: Map<String, ImageBitmap>)
+internal data class ResourcePage(val document: Document, val images: Map<String, ImageBitmap>, val tables: List<ReadingTable>)
 
 /**
  * 图片尺寸必须在 Compose 测量行之前确定。先从语法树提取真实引用，避开代码里的伪图片。
@@ -38,8 +39,9 @@ internal suspend fun preparePage(
     for (path in presentation.requested) {
         readBitmap(path)?.let { images[path] = it }
     }
-    if (images.isEmpty()) return ResourcePage(document, images)
-    return ResourcePage(parseDocument(source, dialect, presentation = presentation), images)
+    if (images.isEmpty()) return ResourcePage(document, images, presentation.tables)
+    val sized = ResourcePresentation(directory, width, images)
+    return ResourcePage(parseDocument(source, dialect, presentation = sized), images, sized.tables)
 }
 
 internal suspend fun readBitmap(path: String): ImageBitmap? = try {
@@ -55,6 +57,7 @@ private class ResourcePresentation(
     private val width: Int,
     private val images: Map<String, ImageBitmap>,
 ) : PostProcessor {
+    val tables = mutableListOf<ReadingTable>()
     val requested = mutableSetOf<String>()
     override val priority = 500
 
@@ -86,6 +89,10 @@ private class ResourcePresentation(
                 is Abbreviation, is EscapedChar -> if (parent is Heading || parent is SetextHeading) {
                     val label = if (node is Abbreviation) node.abbreviation else (node as EscapedChar).literal
                     parent.replaceChild(node, Text(label))
+                }
+                is Table -> {
+                    visit(node)
+                    tables.capture(parent, node)
                 }
                 is ContainerNode -> visit(node)
                 else -> Unit

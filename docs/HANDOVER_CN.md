@@ -1,6 +1,6 @@
 # Compose Markdown Resource 维护交接
 
-更新于 2027-01-01，适用于 `main` 的 Android 演示版 1.1（versionCode 2）和桌面 JVM 示例。项目按[源码接入](../README.md#接入项目)，两个入口共用 `shared` 模块。Android 最低 API 24，目标 API 37。当前工程只配置了 Android 和桌面 JVM。
+更新于 2027-01-01，适用于 `main` 的 Android 演示版 1.2（versionCode 3）和桌面 JVM 示例。项目按[源码接入](../README.md#接入项目)，两个入口共用 `shared` 模块。Android 最低 API 24，目标 API 37。当前工程只配置了 Android 和桌面 JVM。
 
 ## 从干净检出开始
 
@@ -14,7 +14,7 @@ git status --short --branch
 .\gradlew.bat :shared:jvmTest :androidApp:assembleDebug :androidApp:lintDebug
 ```
 
-检查 Gradle 输出中的 JVM 版本。普通构建基线为 23 项 JVM 回归测试通过、Lint 无问题。测试结果在 `shared/build/reports/tests/jvmTest/index.html`，Android 报告在 `androidApp/build/reports/lint-results-debug.html`。macOS 和 Linux 用 `./gradlew`。
+检查 Gradle 输出中的 JVM 版本。普通构建基线为 29 项 JVM 回归测试通过、Lint 无问题。测试结果在 `shared/build/reports/tests/jvmTest/index.html`，Android 报告在 `androidApp/build/reports/lint-results-debug.html`。macOS 和 Linux 用 `./gradlew`。
 
 | 要检查的内容 | 操作与预期 |
 |---|---|
@@ -27,6 +27,7 @@ git status --short --branch
 ```kotlin
 MarkdownResource("files/README.md")
 MarkdownResource(Res.string.guide, MarkdownDialect.GFM)
+MarkdownText(source = noteBody)
 ```
 
 `files/` 下的文件按 UTF-8 读取。短文案使用字符串资源以跟随语言切换。默认方言为 `Extended`，严格校对 CommonMark 文档时显式传 `MarkdownDialect.CommonMark`。
@@ -41,6 +42,15 @@ MarkdownResource(Res.string.guide, MarkdownDialect.GFM)
 | 切换预览构建、升级依赖 | [shared 配置](../shared/build.gradle.kts)、[Android 配置](../androidApp/build.gradle.kts)、[插件版本](../build.gradle.kts) |
 
 `parseDocument` 是界面和规范测试共用的解析入口。`preparePage` 另做显示处理，先收集图片引用，成功解码位图后再按可用宽度计算尺寸。把纯显示调整留在显示层，避免改变语法测试的结果。升级 `markdown-renderer` 时同时检查 Skiko 与网络依赖排除项及 [MIT 许可](../shared/src/commonMain/composeResources/files/licenses/huarangmeng-MIT.txt)。
+
+## 中文代码与表格
+
+- `MarkdownText(source)` 为内存字符串入口。和两个资源入口一样，通过 `ResourceDocument` 在后台解析，使用同一套离线图片和链接规则。内容切换用 `key` 隔离。只在显示阶段去掉开头的一个 BOM。
+- [ReadingCode.kt](../shared/src/commonMain/kotlin/dev/example/markdown/ReadingCode.kt) 注册 `InlineCode` 与 `CodeBlock` 替换项。行内代码按当前密度、实际字体与左右内边距测量。围栏代码按真实字形排版，显示时只移走末尾一个换行，复制使用完整代码。高亮文本与输入不一致时回退到等宽原文。超过 32,768 个 UTF-16 单元的块跳过高亮。
+- 超过 200 行的代码、超过 32,768 个单元的代码或尺寸特别大的代码使用有界列表，可在代码区内上下滑动。常规源行保持横向滚动。为避开 Compose 测量上限，超过 16,000 像素的超长源行和单元格可折行。超长行内代码在 12,000 像素高度后内部滚动。
+- [ReadingTable.kt](../shared/src/commonMain/kotlin/dev/example/markdown/ReadingTable.kt) 在 `ResourcePresentation` 中读取处理过的 GFM 行和单元格。常规表格占用原位置的一个显示块，按同一列最长的排版结果定宽，窄表均分剩余空间。显式 `<br>` 保留换行，转义竖线、链接、对齐、粗斜体、删除线、高亮和行内代码保留。含公式、脚注、图片等特殊控件的表格继续交给原生表格组件，仍可能自动折行。
+- 这些布局规则只应用于显示。`parseDocument` 的 HTML、代码原文及规范对比不读取显示替换项。不要把用于排版的文档拿来导出 HTML。`ResourcePage.tables` 和 `document` 必须来自同一次解析，读完位图后的第二次解析会重建表格集合。
+- [ReadingLayoutTest](../shared/src/jvmTest/kotlin/dev/example/markdown/ReadingLayoutTest.kt) 在 220 dp 宽度下检查中文末字、自然列宽、复制入口和第 351 行。另测文本切换、BOM、转义、内联样式和标题位置。Android 上用「手记」末尾的路线记录与示例检查横向滑动，点击复制后核对剪贴板。
 
 ## 复核规范与回归
 

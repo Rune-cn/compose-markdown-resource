@@ -16,6 +16,16 @@ MarkdownResource(Res.string.guide)
 
 [入口](shared/src/commonMain/kotlin/dev/example/markdown/MarkdownResource.kt) · [示例](shared/src/commonMain/kotlin/dev/example/markdown/Example.kt) · [维护交接](docs/HANDOVER_CN.md) · [规范测试](docs/conformance.md) · [开源许可](LICENSE)
 
+## 直接显示字符串
+
+编辑器、笔记和从本地读取的文本都可以直接传入正文。内容变化时会取消旧的载入任务，先前的预览不会短暂出现在新文档里。读取包内文件仍可使用 `MarkdownResource`。
+
+```kotlin
+MarkdownText(source = noteBody, modifier = Modifier.fillMaxSize())
+```
+
+行内代码按可用宽度折行。围栏代码保留源行、中文注释与缩进，横向滑动查看长行，点击「复制」取得完整代码。常规表格按列中最宽的内容排版，表头随表体一起横向滑动。需要指定换行时可以在单元格中写 `<br>`。
+
 ## 选择语法
 
 | 传入的模式 | 使用场景 |
@@ -35,7 +45,7 @@ MarkdownResource("files/guide.md", Modifier.fillMaxWidth()) { Text("文档读取
 ## 接入项目
 
 1. 配置 Compose Multiplatform、Compose 编译器和资源插件。参照 [shared/build.gradle.kts](shared/build.gradle.kts) 的 `commonMain.dependencies` 与排除项，保留与当前 Compose 匹配的 Skiko。桌面 JVM 还需要 `kotlinx-coroutines-swing`。
-2. 复制 [commonMain 中的组件文件](shared/src/commonMain/kotlin/dev/example/markdown/) 到自己的模块，包括 `MarkdownResource.kt`、`MarkdownDialect.kt`、`MarkdownRules.kt`、`GfmTables.kt`、`GfmAutolinks.kt` 和 `ResourcePresentation.kt`。`Example.kt` 只用于演示。
+2. 复制 [commonMain 中的组件文件](shared/src/commonMain/kotlin/dev/example/markdown/) 到自己的模块，包括 `MarkdownResource.kt`、`MarkdownDialect.kt`、`MarkdownRules.kt`、`GfmTables.kt`、`GfmAutolinks.kt`、`ResourcePresentation.kt`、`ReadingCode.kt` 和 `ReadingTable.kt`。`Example.kt` 只用于演示。
 3. 将 `Res` 与 `allDrawableResources` 的导入改成该模块生成的资源包。样例在 `compose.resources` 中指定 `dev.example.markdown.resources`。资源目录见 [示例文档](shared/src/commonMain/composeResources/files/README.md) 和 [字符串资源](shared/src/commonMain/composeResources/values/strings.xml)。
 
 ### 图片、链接和扩展

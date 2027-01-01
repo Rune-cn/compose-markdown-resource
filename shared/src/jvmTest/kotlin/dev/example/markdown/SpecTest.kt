@@ -31,7 +31,7 @@ class SpecTest {
             current.value?.let { page ->
                 key(page) {
                     Box(Modifier.width(320.dp).verticalScroll(rememberScrollState()).testTag("example")) {
-                        DocumentContent(page.document, directory = "", scroll = false, images = page.images)
+                        DocumentContent(page.document, directory = "", scroll = false, images = page.images, tables = page.tables)
                     }
                 }
             }

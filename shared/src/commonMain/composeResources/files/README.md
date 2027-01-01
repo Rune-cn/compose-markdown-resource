@@ -16,10 +16,21 @@
 - [x] 水和轻便的雨衣
 - [ ] 头灯和备用电池
 
+## 路线记录
+
+| 地点 | 到达时间 | 海拔 | 记录 |
+| :--- | :---: | ---: | :--- |
+| 湖畔小屋 | 16:20 | 1,120 米 | 补给饮用水 |
+| 松林转角 | 16:55 | 1,268 米 | 沿 **蓝色路标** 向北 |
+| 观景台 | 17:30 | 1,386 米 | 拍摄湖面和落日 |
+
 ## 渲染示例
 
 ```kotlin
 MarkdownResource("files/README.md")
+
+val 地点 = "观景台"
+MarkdownText("今天在 **$地点** 看到了晚霞。") // 记录沿途风景
 ```
 
 阅读 [Compose 资源文档](https://kotlinlang.org/docs/multiplatform/compose-multiplatform-resources-usage.html)。
